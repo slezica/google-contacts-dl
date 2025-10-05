@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { program } from 'commander'
 import { google } from 'googleapis'
 import fs from 'fs'
 import path from 'path'
@@ -178,6 +179,12 @@ function transformContact(person) {
 }
 
 async function main() {
+  program
+    .name('google-contacts-dl')
+    .description('Download your Google Contacts to a JSON file')
+    .version(VERSION.toString())
+    .parse()
+
   // Check if credentials exist
   if (!fs.existsSync(CREDENTIALS_PATH)) {
     console.error(`Credentials file not found: ${CREDENTIALS_PATH}`)
