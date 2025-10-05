@@ -4,182 +4,127 @@ import { program } from 'commander'
 import { google } from 'googleapis'
 import fs from 'fs'
 import path from 'path'
+import { oauth2 } from 'googleapis/build/src/apis/oauth2/index.js'
 
 
-const METHOD = 'dl_google_contacts.js'
+const SOURCE = 'google-contacts-dl'
 const VERSION = 1
-const DEFAULT_PATH_OUTPUT = 'google_contacts.json'
+
+const DEFAULT_PATH_OUTPUT = 'contacts.json'
 const DEFAULT_PATH_TOKEN = 'token.json'
 const DEFAULT_PATH_CREDENTIALS = 'credentials.json'
 
 const SCOPES = ['https://www.googleapis.com/auth/contacts.readonly']
 
 
-async function authorize(credentialsPath, tokenPath) {
+function createClient(credentialsPath) {
+  console.error("Using credentials from:", credentialsPath)
+
   const credentials = JSON.parse(fs.readFileSync(credentialsPath))
   const { client_secret, client_id, redirect_uris } = credentials.web
-  const oAuth2Client = new google.auth.OAuth2(client_id, client_secret, redirect_uris[0])
 
-  // Check if we have a saved token
-  if (fs.existsSync(tokenPath)) {
-    const token = fs.readFileSync(tokenPath)
-    oAuth2Client.setCredentials(JSON.parse(token))
-    return oAuth2Client
-  }
-
-  // Generate new token
-  return await getNewToken(oAuth2Client, tokenPath)
+  return new google.auth.OAuth2(client_id, client_secret, redirect_uris[0])
 }
 
 
-async function getNewToken(oAuth2Client, tokenPath) {
-  const authUrl = oAuth2Client.generateAuthUrl({
+async function authorizeClient(client, tokenPath) {
+  let token
+
+  if (fs.existsSync(tokenPath)) {
+    console.error("Using token from:", tokenPath)
+    token = JSON.parse(fs.readFileSync(tokenPath))
+
+  } else {
+    token = await obtainToken(client, tokenPath)
+
+    console.error("Saving token to:", tokenPath)
+    fs.writeFileSync(tokenPath, JSON.stringify(token))
+  }
+
+  client.setCredentials(token)
+}
+
+
+async function obtainToken(client) {
+  const code = await askForCode(client)
+  const token = await requestToken(client, code)
+
+  return token
+}
+
+
+async function requestToken(client, code) {
+  console.error("Requesting token...")
+
+  const tokenRes = await client.getToken(code)
+  return tokenRes.tokens
+}
+
+
+async function askForCode(client) {
+  const authUrl = client.generateAuthUrl({
     access_type: 'offline',
     scope: SCOPES,
   })
 
-  console.log('Authorize this app by visiting this url:', authUrl)
-  console.log('Enter the code from that page here:')
+  console.error("> Open ", authUrl)
+  console.error("> Enter authorization code (see redirect URL):")
 
   const code = await new Promise((resolve) => {
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
-    process.stdin.on('data', (data) => {
-      resolve(data.trim())
-    })
+    process.stdin.on('data', (data) => resolve(data.trim()))
   })
 
-  try {
-    const { tokens } = await oAuth2Client.getToken(code)
-    oAuth2Client.setCredentials(tokens)
-
-    // Store the token for future use
-    fs.writeFileSync(tokenPath, JSON.stringify(tokens))
-    console.log('Token stored to', tokenPath)
-
-    return oAuth2Client
-  } catch (error) {
-    console.error('Error retrieving access token:', error)
-    process.exit(1)
+  // Depending on how it was copied, it may be URL-encoded (will contain '%2F' instead of '/'):
+  if (code.includes('%2F')) {
+    return decodeURIComponent(code)
+  } else {
+    return code
   }
 }
 
 async function downloadContacts(auth, outputPath) {
+  console.error("Downloading contacts to:", outputPath)
+
   const service = google.people({ version: 'v1', auth })
 
   try {
     const response = await service.people.connections.list({
       resourceName: 'people/me',
       pageSize: 1000,
-      personFields: 'names,emailAddresses,phoneNumbers,organizations,addresses,birthdays,metadata,photos'
+      personFields: [
+        'names',
+        'emailAddresses',
+        'phoneNumbers',
+        'organizations',
+        'addresses',
+        'birthdays',
+        'metadata',
+        'photos',
+      ].join(',')
     })
 
     const connections = response.data.connections || []
     console.error(`Found ${connections.length} contacts`)
 
-    const contacts = []
-    for (let connection of connections) {
-      const contact = transformContact(connection) // null if invalid or uninteresting
-      if (contact) {
-        contacts.push(contact)
-      }
-    }
-
     const output = {
-      download: {
-        method: METHOD,
-        version: VERSION,
-        date: new Date().toISOString(),
-      },
-      items: contacts
+      source: SOURCE,
+      version: VERSION,
+      date: new Date().toISOString(),
+      connections
     }
 
     const outputString = JSON.stringify(output, null, 2)
 
-    if (outputPath) {
-      fs.writeFileSync(outputPath, outputString)
-      console.error(`Contacts written to ${outputPath}`)
-    } else {
-      console.log(outputString)
-    }
+    console.error("Saving contacts to:", outputPath)
+    fs.writeFileSync(outputPath, outputString)
 
   } catch (error) {
     console.error('Error downloading contacts:', error)
   }
 }
 
-function transformContact(person) {
-  const contact = {
-    _id: person.resourceName?.replace('people/', 'g') || crypto.randomUUID(),
-    type: 'item',
-    kind: 'contact',
-    body: '',
-    refs: []
-  }
-
-  // Extract Google metadata timestamps
-  if (person.metadata?.sources?.length) {
-    const dates = person.metadata.sources
-      .map(it => it.updateTime)
-      .filter(it => !!it)
-      .sort()
-    
-    // Google provides these as RFC3339 timestamps
-    contact.createdDate = dates[0]
-    contact.updatedDate = dates[dates.length - 1]
-
-  } else {
-    contact.createdDate = new Date().toISOString()
-    contact.updatedDate = contact.createdDate
-  }
-
-  // Extract name:
-  contact.title = person.names?.[0]?.displayName ?? null
-  if (!contact.title) {
-    return null
-  }
-
-  // Extract email (one):
-  contact.email = person.emailAddresses?.[0]?.value ?? null
-
-  // Extract phone numbers
-  contact.phones = []
-  for (let phone of person.phoneNumbers ?? []) {
-    contact.phones.push({ type: phone.type || 'main', number: phone.canonicalForm || phone.value })
-  }
-
-  // Extract addresses:
-  // contact.places = []
-  // for (let address of person.addresses ?? []) {
-  //   contact.places.push({ type: address.type || 'home', address: address.formattedValue })
-  // }
-
-  // Skip this contact if we have no meaningful data:
-  if (!contact.email && !contact.phones.length /* && !contact.places.length */) {
-    return null
-  }
-
-  // Extract organization:
-  if (person.organizations?.[0]) {
-    contact.organization = person.organizations[0].name
-  }
-
-  // Extract birthday:
-  const bd = person.birthdays?.[0]?.date
-  if (bd && bd.year && bd.month && bd.day) {
-    contact.birthday = new Date(bd.year, bd.month - 1, bd.day).toISOString()
-  } else {
-    contact.birthday = null
-  }
-
-  // Extract primary photo:
-  if (person.photos?.length) {
-    const index = person.photos.findIndex(photo => photo.metadata?.primary === true)
-    contact.picture = person.photos[index == -1 ? 0 : index].url
-  }
-
-  return contact
-}
 
 async function main() {
   program
@@ -188,7 +133,7 @@ async function main() {
     .version(VERSION.toString())
     .option('-c, --credentials <file>', 'credentials file path', DEFAULT_PATH_CREDENTIALS)
     .option('-t, --token <file>', 'token file path', DEFAULT_PATH_TOKEN)
-    .option('-o, --output <file>', 'output file path (defaults to stdout)')
+    .option('-o, --output <file>', 'output file path', DEFAULT_PATH_OUTPUT)
     .parse()
 
   const options = program.opts()
@@ -204,14 +149,13 @@ async function main() {
   }
 
   try {
-    // Start authorization flow
-    const auth = await authorize(credentialsPath, tokenPath)
+    const client = createClient(credentialsPath)
+    await authorizeClient(client, tokenPath)
 
-    // Download contacts
-    await downloadContacts(auth, outputPath)
+    await downloadContacts(client, outputPath)
 
   } catch (error) {
-    console.error('Error:', error.message)
+    console.error(error)
     process.exit(1)
   }
 }
