@@ -112,7 +112,7 @@ async function downloadContacts(auth, outputPath) {
       source: SOURCE,
       version: VERSION,
       date: new Date().toISOString(),
-      connections
+      contacts
     }
 
     const outputString = JSON.stringify(output, null, 2)
