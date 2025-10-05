@@ -18,7 +18,7 @@ const SCOPES = ['https://www.googleapis.com/auth/contacts.readonly']
 
 
 function createClient(credentialsPath) {
-  console.error("Using credentials from:", credentialsPath)
+  console.error(`Using credentials from '${credentialsPath}'`)
 
   const credentials = JSON.parse(fs.readFileSync(credentialsPath))
   const { client_secret, client_id, redirect_uris } = credentials.web
@@ -31,13 +31,13 @@ async function authorizeClient(client, tokenPath) {
   let token
 
   if (fs.existsSync(tokenPath)) {
-    console.error("Using token from:", tokenPath)
+    console.error(`Using token from '${tokenPath}'`)
     token = JSON.parse(fs.readFileSync(tokenPath))
 
   } else {
     token = await obtainToken(client, tokenPath)
 
-    console.error("Saving token to:", tokenPath)
+    console.error(`Saving token to '${tokenPath}'`)
     fs.writeFileSync(tokenPath, JSON.stringify(token))
   }
 
@@ -85,7 +85,7 @@ async function askForCode(client) {
 }
 
 async function downloadContacts(auth, outputPath) {
-  console.error("Downloading contacts to:", outputPath)
+  console.error(`Downloading contacts to '${outputPath}'`)
 
   const service = google.people({ version: 'v1', auth })
 
@@ -117,7 +117,7 @@ async function downloadContacts(auth, outputPath) {
 
     const outputString = JSON.stringify(output, null, 2)
 
-    console.error("Saving contacts to:", outputPath)
+    console.error(`Saving contacts to '${outputPath}'`)
     fs.writeFileSync(outputPath, outputString)
 
   } catch (error) {
