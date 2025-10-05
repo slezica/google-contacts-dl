@@ -15,24 +15,24 @@ const CREDENTIALS_PATH = 'credentials.json'
 const SCOPES = ['https://www.googleapis.com/auth/contacts.readonly']
 
 
-async function authorize() {
+async function authorize(tokenPath) {
   const credentials = JSON.parse(fs.readFileSync(CREDENTIALS_PATH))
   const { client_secret, client_id, redirect_uris } = credentials.web
   const oAuth2Client = new google.auth.OAuth2(client_id, client_secret, redirect_uris[0])
 
   // Check if we have a saved token
-  if (fs.existsSync(TOKEN_PATH)) {
-    const token = fs.readFileSync(TOKEN_PATH)
+  if (fs.existsSync(tokenPath)) {
+    const token = fs.readFileSync(tokenPath)
     oAuth2Client.setCredentials(JSON.parse(token))
     return oAuth2Client
   }
 
   // Generate new token
-  return await getNewToken(oAuth2Client)
+  return await getNewToken(oAuth2Client, tokenPath)
 }
 
 
-async function getNewToken(oAuth2Client) {
+async function getNewToken(oAuth2Client, tokenPath) {
   const authUrl = oAuth2Client.generateAuthUrl({
     access_type: 'offline',
     scope: SCOPES,
@@ -54,8 +54,8 @@ async function getNewToken(oAuth2Client) {
     oAuth2Client.setCredentials(tokens)
 
     // Store the token for future use
-    fs.writeFileSync(TOKEN_PATH, JSON.stringify(tokens))
-    console.log('Token stored to', TOKEN_PATH)
+    fs.writeFileSync(tokenPath, JSON.stringify(tokens))
+    console.log('Token stored to', tokenPath)
 
     return oAuth2Client
   } catch (error) {
@@ -183,7 +183,11 @@ async function main() {
     .name('google-contacts-dl')
     .description('Download your Google Contacts to a JSON file')
     .version(VERSION.toString())
+    .option('-t, --token <file>', 'token file path', TOKEN_PATH)
     .parse()
+
+  const options = program.opts()
+  const tokenPath = options.token
 
   // Check if credentials exist
   if (!fs.existsSync(CREDENTIALS_PATH)) {
@@ -194,7 +198,7 @@ async function main() {
 
   try {
     // Start authorization flow
-    const auth = await authorize()
+    const auth = await authorize(tokenPath)
 
     // Download contacts
     await downloadContacts(auth)
