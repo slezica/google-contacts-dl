@@ -64,7 +64,7 @@ async function getNewToken(oAuth2Client, tokenPath) {
   }
 }
 
-async function downloadContacts(auth) {
+async function downloadContacts(auth, outputPath) {
   const service = google.people({ version: 'v1', auth })
 
   try {
@@ -75,10 +75,7 @@ async function downloadContacts(auth) {
     })
 
     const connections = response.data.connections || []
-    console.log(`Found ${connections.length} contacts`)
-
-    // Convert to line-separated JSON format
-    const outputPath = 'data/google_contacts.json'
+    console.error(`Found ${connections.length} contacts`)
 
     const contacts = []
     for (let connection of connections) {
@@ -94,11 +91,17 @@ async function downloadContacts(auth) {
         version: VERSION,
         date: new Date().toISOString(),
       },
-      items: contacts 
+      items: contacts
     }
 
-    fs.writeFileSync(outputPath, JSON.stringify(output, null, 2))
-    console.log(`Contacts written to ${outputPath}`)
+    const outputString = JSON.stringify(output, null, 2)
+
+    if (outputPath) {
+      fs.writeFileSync(outputPath, outputString)
+      console.error(`Contacts written to ${outputPath}`)
+    } else {
+      console.log(outputString)
+    }
 
   } catch (error) {
     console.error('Error downloading contacts:', error)
@@ -185,11 +188,13 @@ async function main() {
     .version(VERSION.toString())
     .option('-c, --credentials <file>', 'credentials file path', DEFAULT_PATH_CREDENTIALS)
     .option('-t, --token <file>', 'token file path', DEFAULT_PATH_TOKEN)
+    .option('-o, --output <file>', 'output file path (defaults to stdout)')
     .parse()
 
   const options = program.opts()
   const credentialsPath = options.credentials
   const tokenPath = options.token
+  const outputPath = options.output
 
   // Check if credentials exist
   if (!fs.existsSync(credentialsPath)) {
@@ -203,7 +208,7 @@ async function main() {
     const auth = await authorize(credentialsPath, tokenPath)
 
     // Download contacts
-    await downloadContacts(auth)
+    await downloadContacts(auth, outputPath)
 
   } catch (error) {
     console.error('Error:', error.message)
