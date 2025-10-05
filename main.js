@@ -8,15 +8,15 @@ import path from 'path'
 
 const METHOD = 'dl_google_contacts.js'
 const VERSION = 1
-const OUTPUT_PATH = 'google_contacts.json'
-const TOKEN_PATH = 'token.json'
-const CREDENTIALS_PATH = 'credentials.json'
+const DEFAULT_PATH_OUTPUT = 'google_contacts.json'
+const DEFAULT_PATH_TOKEN = 'token.json'
+const DEFAULT_PATH_CREDENTIALS = 'credentials.json'
 
 const SCOPES = ['https://www.googleapis.com/auth/contacts.readonly']
 
 
-async function authorize(tokenPath) {
-  const credentials = JSON.parse(fs.readFileSync(CREDENTIALS_PATH))
+async function authorize(credentialsPath, tokenPath) {
+  const credentials = JSON.parse(fs.readFileSync(credentialsPath))
   const { client_secret, client_id, redirect_uris } = credentials.web
   const oAuth2Client = new google.auth.OAuth2(client_id, client_secret, redirect_uris[0])
 
@@ -183,22 +183,24 @@ async function main() {
     .name('google-contacts-dl')
     .description('Download your Google Contacts to a JSON file')
     .version(VERSION.toString())
-    .option('-t, --token <file>', 'token file path', TOKEN_PATH)
+    .option('-c, --credentials <file>', 'credentials file path', DEFAULT_PATH_CREDENTIALS)
+    .option('-t, --token <file>', 'token file path', DEFAULT_PATH_TOKEN)
     .parse()
 
   const options = program.opts()
+  const credentialsPath = options.credentials
   const tokenPath = options.token
 
   // Check if credentials exist
-  if (!fs.existsSync(CREDENTIALS_PATH)) {
-    console.error(`Credentials file not found: ${CREDENTIALS_PATH}`)
+  if (!fs.existsSync(credentialsPath)) {
+    console.error(`Credentials file not found: ${credentialsPath}`)
     console.log('Please download your OAuth2 credentials from Google Cloud Console')
     process.exit(1)
   }
 
   try {
     // Start authorization flow
-    const auth = await authorize(tokenPath)
+    const auth = await authorize(credentialsPath, tokenPath)
 
     // Download contacts
     await downloadContacts(auth)
